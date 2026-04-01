@@ -75,7 +75,43 @@ comb_logic_t regfile_write(uint8_t dst, uint64_t val_w, bool w_enable) {
  * STUDENT TO-DO:
  */
 static bool cond_holds(cond_t cond, uint8_t flags) {
-    /* your implementation */
+    switch (cond) {
+    case C_EQ:
+        return GET_ZF(flags);
+    case C_NE:
+        return !GET_ZF(flags);
+    case C_CS:
+        return GET_CF(flags);
+    case C_CC:
+        return !GET_CF(flags);
+    case C_MI:
+        return GET_NF(flags);
+    case C_PL:
+        return !GET_NF(flags);
+    case C_VS:
+        return GET_VF(flags);
+    case C_VC:
+        return !GET_VF(flags);
+    case C_HI:
+        return GET_CF(flags) && !GET_ZF(flags);
+    case C_LS: 
+        return !GET_CF(flags) || GET_ZF(flags);
+    case C_GE:
+        return GET_NF(flags) == GET_VF(flags);
+    case C_LT:
+        return GET_NF(flags) != GET_VF(flags);
+    case C_GT:
+        return !GET_ZF(flags) && (GET_NF(flags) == GET_VF(flags));
+    case C_LE:
+        return GET_ZF(flags) || (GET_NF(flags) != GET_VF(flags));
+    case C_AL:
+        return true;
+    case C_NV:
+        return false;
+    default:
+        perror("Invalid condition code");
+    }
+
     return false;
 }
 
