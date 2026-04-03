@@ -9,7 +9,6 @@
  * All rights reserved.
  * May not be used, modified, or copied without permission.
  **************************************************************************/
-
 #ifndef _INSTR_PIPELINE_H_
 #define _INSTR_PIPELINE_H_
 

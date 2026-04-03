@@ -31,8 +31,7 @@ typedef enum {
 typedef struct mem {
     unsigned long long max_addr; // Maximum address (2^W-1)
     unsigned addr_size;          // Word size of machine (W)
-    uint64_t seg_start_addr[KERNEL_SEG +
-                            1]; // Starting addresses of each memory segment
+    uint64_t seg_start_addr[KERNEL_SEG + 1]; // Starting addresses of each memory segment
     uint8_t seg_prot[KERNEL_SEG + 1]; // Protection bits for each memory segment
 } mem_t;
 
