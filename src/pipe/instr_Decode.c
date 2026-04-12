@@ -30,7 +30,90 @@ static comb_logic_t generate_DXMW_control(opcode_t op, d_ctl_sigs_t *D_sigs,
                                           x_ctl_sigs_t *X_sigs,
                                           m_ctl_sigs_t *M_sigs,
                                           w_ctl_sigs_t *W_sigs) {
-    // Student TODO
+    D_sigs->src2_sel  = 0;
+    X_sigs->vala_sel  = 0;
+    X_sigs->valb_sel  = 1;   // 1 = register 
+    X_sigs->set_flags = 0;
+    M_sigs->dmem_read  = 0;
+    M_sigs->dmem_write = 0;
+    W_sigs->dst_sel   = 0;
+    W_sigs->wval_sel  = 0;
+    W_sigs->w_enable  = 0;
+
+    switch (op) {
+        case OP_LDUR:
+            X_sigs->valb_sel  = 0;   // immediate offset
+            M_sigs->dmem_read = 1;
+            W_sigs->wval_sel  = 1;   // writeback from memory
+            W_sigs->w_enable  = 1;
+            break;
+        case OP_STUR:
+            D_sigs->src2_sel   = 1;  
+            X_sigs->valb_sel   = 0;  // immediate offset
+            M_sigs->dmem_write = 1;
+            break;
+
+        case OP_MOVK:
+        case OP_MOVZ:
+            X_sigs->valb_sel = 0;    // immediate
+            W_sigs->w_enable = 1;
+            break;
+
+        case OP_ADRP:
+            X_sigs->valb_sel = 0;    // immediate
+            W_sigs->w_enable = 1;
+            break;
+
+        case OP_ADD_RI:
+        case OP_SUB_RI:
+            X_sigs->valb_sel = 0;    // immediate
+            W_sigs->w_enable = 1;
+            break;
+
+        case OP_ADDS_RR:
+        case OP_SUBS_RR:
+        case OP_ANDS_RR:
+            X_sigs->set_flags = 1;
+            W_sigs->w_enable  = 1;
+            break;
+
+        case OP_CMN_RR:
+        case OP_CMP_RR:
+        case OP_TST_RR:
+            X_sigs->set_flags = 1;
+            break;
+
+        case OP_MVN:
+        case OP_ORR_RR:
+        case OP_EOR_RR:
+        case OP_LSL_RR:
+        case OP_LSR_RR:
+            W_sigs->w_enable = 1;
+            break;
+
+        case OP_LSL_RI:
+        case OP_LSR_RI:
+        case OP_ASR:
+            X_sigs->valb_sel = 0;    // immediate shift amount
+            W_sigs->w_enable = 1;
+            break;
+
+        case OP_B:
+        case OP_B_COND:
+        case OP_RET:
+            break;
+
+        case OP_BL:
+            X_sigs->vala_sel = 1;    // use seq_succ_PC (PC+4)
+            W_sigs->dst_sel  = 1;    // dst = X30
+            W_sigs->w_enable = 1;
+            break;
+
+        case OP_NOP:
+        case OP_HLT:
+        default:
+            break;
+    }
     return;
 }
 
@@ -42,7 +125,47 @@ static comb_logic_t generate_DXMW_control(opcode_t op, d_ctl_sigs_t *D_sigs,
  */
 static comb_logic_t extract_immval(uint32_t insnbits, opcode_t op,
                                    int64_t *imm) {
-    // Student TODO
+   switch (op) {
+        case OP_LDUR:
+        case OP_STUR:
+            *imm = (insnbits >> 12) & 0x1FF;
+            if ((*imm & 0x100) != 0) *imm |= ~0x1FFLL; 
+            break;
+        case OP_MOVK:
+        case OP_MOVZ:
+            *imm = (insnbits >> 5) & 0xFFFF;
+            break;
+        case OP_ADRP:{
+            int64_t hi = (insnbits >> 5 ) & 0x7FFFF;
+            int64_t lo = (insnbits >> 29) & 0x3;
+            int64_t tot = (hi << 2) | lo;
+            if (tot & (1LL << 20) ) tot |= ~((1LL << 21) -1);
+            *imm = tot << 12;
+            break;
+        }
+        case OP_B_COND:
+            *imm = (insnbits >> 5) & 0x7FFFF;
+            if ((*imm & 0x40000) != 0) *imm |= ~0x7FFFFLL; 
+            break;
+        case OP_ADD_RI:
+        case OP_SUB_RI:
+            *imm = (insnbits >> 10) & 0xFFF;
+            break;
+        case OP_LSL_RI:
+            *imm = 63 - ((insnbits >> 10) & 0x3F);
+            break;
+        case OP_LSR_RI:
+        case OP_ASR:
+            *imm = (insnbits >> 16) & 0x3F;
+            break;
+        case OP_B:
+        case OP_BL:
+            *imm = insnbits & 0x3FFFFFF;
+            if ((*imm & 0x2000000) != 0) *imm |= ~0x3FFFFFFLL;
+            break;
+        default:
+            break;
+   }
     return;
 }
 
@@ -53,7 +176,57 @@ static comb_logic_t extract_immval(uint32_t insnbits, opcode_t op,
  * and write it to *ALU_op.
  */
 static comb_logic_t decide_alu_op(opcode_t op, alu_op_t *ALU_op) {
-    // Student TODO
+    switch (op) {
+        case OP_ADD_RI:
+        case OP_ADDS_RR:
+        case OP_CMN_RR:      
+        case OP_LDUR:       
+        case OP_STUR:        
+            *ALU_op = PLUS_OP;
+            break;
+        case OP_SUB_RI:
+        case OP_SUBS_RR:
+        case OP_CMP_RR:      
+            *ALU_op = MINUS_OP;
+            break;
+        case OP_MVN:
+            *ALU_op = INV_OP;
+            break;
+        case OP_ORR_RR:
+            *ALU_op = OR_OP;
+            break;
+        case OP_EOR_RR:
+            *ALU_op = EOR_OP;
+            break;
+        case OP_ANDS_RR:
+        case OP_TST_RR:
+            *ALU_op = AND_OP;
+            break;
+        case OP_LSL_RI:
+        case OP_LSL_RR:
+            *ALU_op = LSL_OP;
+            break;
+        case OP_LSR_RR:
+        case OP_LSR_RI:
+            *ALU_op = LSR_OP;
+            break;
+        case OP_ASR:
+            *ALU_op = ASR_OP;
+            break;
+        case OP_MOVZ:
+            *ALU_op = MOV_OP;
+            break;
+        case OP_MOVK:
+            *ALU_op = MOVK_OP;
+            break;
+        case OP_ADRP:
+            *ALU_op = PLUS_OP;  
+            break;
+        // fuck the EC ig
+        default:
+            *ALU_op = PASS_A_OP;
+            break;
+    }
     return;
 }
 
@@ -64,12 +237,15 @@ static comb_logic_t decide_alu_op(opcode_t op, alu_op_t *ALU_op) {
  * register to the output side of the register.
  */
 comb_logic_t copy_m_ctl_sigs(m_ctl_sigs_t *dest, m_ctl_sigs_t *src) {
-    // Student TODO
+    dest->dmem_read = src->dmem_read;
+    dest->dmem_write = src->dmem_write;
     return;
 }
 
 comb_logic_t copy_w_ctl_sigs(w_ctl_sigs_t *dest, w_ctl_sigs_t *src) {
-    // Student TODO
+    dest->dst_sel = src->dst_sel;
+    dest->w_enable = src->w_enable;
+    dest->wval_sel = src->wval_sel;
     return;
 }
 
@@ -79,7 +255,13 @@ comb_logic_t copy_w_ctl_sigs(w_ctl_sigs_t *dest, w_ctl_sigs_t *src) {
  * Update fix_regs to determine whether 31 represents SP or XZR.
  */
 comb_logic_t fix_regs(opcode_t op, uint8_t *src1, uint8_t *src2, uint8_t *dst) {
-    // Student TODO
+    bool sp_opcode = (op == OP_LDUR || op == OP_STUR ||
+                      op == OP_ADD_RI || op == OP_SUB_RI);
+    if (!sp_opcode) {
+        if (*src1 == 31) *src1 = XZR_NUM;
+        if (*src2 == 31) *src2 = XZR_NUM;
+        if (*dst  == 31) *dst  = XZR_NUM;
+    }
     return;
 }
 
@@ -108,49 +290,68 @@ comb_logic_t format_other(uint32_t insnbits, opcode_t op, uint8_t *src1,
  */
 comb_logic_t format_m(uint32_t insnbits, opcode_t op, uint8_t *src1,
                       uint8_t *src2, uint8_t *dst) {
-    // Student TODO
+    *src1 = (insnbits >> 5) & 0x1F;   // Rn (base address)
+    *src2 = insnbits & 0x1F;          // Rt (STUR data source)
+    *dst  = insnbits & 0x1F;          // Rt (LDUR destination)
     return;
 }
 
 comb_logic_t format_i1(uint32_t insnbits, opcode_t op, uint8_t *src1,
                        uint8_t *src2, uint8_t *dst) {
-    // Student TODO
+    // MOVK / MOVZ: Rd at [4:0]. MOVK needs the old Rd value (keep other
+    // halfwords); MOVZ zeros the destination, so src1 must read XZR.
+    *src1 = (op == OP_MOVK) ? (insnbits & 0x1F) : XZR_NUM;
+    *src2 = XZR_NUM;
+    *dst  = insnbits & 0x1F;
     return;
 }
 
 comb_logic_t format_i2(uint32_t insnbits, opcode_t op, uint8_t *src1,
                        uint8_t *src2, uint8_t *dst) {
-    // Student TODO
+    // ADRP: no source registers, only Rd at [4:0]
+    *src1 = XZR_NUM;
+    *src2 = XZR_NUM;
+    *dst  = insnbits & 0x1F;          // Rd
     return;
 }
 
 comb_logic_t format_rr(uint32_t insnbits, opcode_t op, uint8_t *src1,
                        uint8_t *src2, uint8_t *dst) {
-    // Student TODO
+    *src1 = (insnbits >> 5) & 0x1F;   // Rn
+    *src2 = (insnbits >> 16) & 0x1F;  // Rm
+    *dst  = insnbits & 0x1F;          // Rd
     return;
 }
 
 comb_logic_t format_ri(uint32_t insnbits, opcode_t op, uint8_t *src1,
                        uint8_t *src2, uint8_t *dst) {
-    // Student TODO
+    *src1 = (insnbits >> 5) & 0x1F;   // Rn
+    *src2 = XZR_NUM;                  // unused
+    *dst  = insnbits & 0x1F;          // Rd
     return;
 }
 
 comb_logic_t format_b1(uint32_t insnbits, opcode_t op, uint8_t *src1,
                        uint8_t *src2, uint8_t *dst) {
-    // Student TODO
+    *src1 = XZR_NUM;
+    *src2 = XZR_NUM;
+    *dst  = XZR_NUM;
     return;
 }
 
 comb_logic_t format_b2(uint32_t insnbits, opcode_t op, uint8_t *src1,
                        uint8_t *src2, uint8_t *dst) {
-    // Student TODO
+    *src1 = XZR_NUM;
+    *src2 = XZR_NUM;
+    *dst  = XZR_NUM;
     return;
 }
 
 comb_logic_t format_b3(uint32_t insnbits, opcode_t op, uint8_t *src1,
                        uint8_t *src2, uint8_t *dst) {
-    // Student TODO
+    *src1 = (insnbits >> 5) & 0x1F;   // Rn
+    *src2 = XZR_NUM;
+    *dst  = XZR_NUM;
     return;
 }
 
@@ -158,6 +359,9 @@ comb_logic_t format_b3(uint32_t insnbits, opcode_t op, uint8_t *src1,
  */
 comb_logic_t format_s(uint32_t insnbits, opcode_t op, uint8_t *src1,
                       uint8_t *src2, uint8_t *dst) {
+    *src1 = XZR_NUM;
+    *src2 = XZR_NUM;
+    *dst  = XZR_NUM;
     return;
 }
 
@@ -185,6 +389,38 @@ comb_logic_t format_ec(uint32_t insnbits, opcode_t op, uint8_t *src1,
  * and decide_alu_op.
  */
 comb_logic_t decode_instr(d_instr_impl_t *in, x_instr_impl_t *out) {
-    // Student TODO
+    uint8_t src1 = XZR_NUM, src2 = XZR_NUM, dst = XZR_NUM;
+
+    extract_regs(in->insnbits, in->op, in->format, &src1, &src2, &dst);
+    if (in->op == OP_BL) {
+        dst = 30;  
+    }
+    D_src1 = src1;
+    D_src2 = src2;
+
+    extract_immval(in->insnbits, in->op, &out->val_imm);
+
+    decide_alu_op(in->op, &out->ALU_op);
+
+    d_ctl_sigs_t D_sigs;
+    generate_DXMW_control(in->op, &D_sigs, &out->X_sigs, &out->M_sigs,
+                          &out->W_sigs);
+
+    regfile_read(src1, src2, &out->val_a, &out->val_b);
+
+    if (in->op == OP_ADRP) {
+        out->val_a = (in->multipurpose_val.seq_succ_PC - 4) & ~0xFFFULL;
+    }
+
+    out->val_hw = ((in->insnbits >> 21) & 0x3) << 4;
+
+    out->cond = in->insnbits & 0xF;
+
+    out->op       = in->op;
+    out->print_op = in->print_op;
+    out->dst      = dst;
+    out->status   = in->status;
+    out->multipurpose_val.seq_succ_PC = in->multipurpose_val.seq_succ_PC;
+
     return;
 }
