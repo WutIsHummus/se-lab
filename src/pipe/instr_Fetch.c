@@ -164,17 +164,6 @@ comb_logic_t fetch_instr(f_instr_impl_t *in, d_instr_impl_t *out) {
     }
     #endif
 
-    if (in->status == STAT_INS) {
-        out->insnbits = 0;
-        out->op = OP_HLT;
-        out->print_op = OP_HLT;
-        out->format = ftable[out->op];
-        in->status = STAT_INS;
-        F_in->status = STAT_INS;
-        out->status = STAT_INS;
-        return;
-    }
-
     select_PC(in->pred_PC, X_out->op, val_a,
         X_out->multipurpose_val.seq_succ_PC,
         M_out->op, M_out->cond_holds, M_out->multipurpose_val.seq_succ_PC, &current_PC);
@@ -184,12 +173,14 @@ comb_logic_t fetch_instr(f_instr_impl_t *in, d_instr_impl_t *out) {
         out->op = OP_HLT;
         out->print_op = OP_HLT;
         out->format = ftable[out->op];
+        out->multipurpose_val.seq_succ_PC = current_PC + 4;
         imem_err = false;
     } else if (current_PC == 0) {
         out->insnbits = 0xD4400000U;
         out->op = OP_HLT;
         out->print_op = OP_HLT;
         out->format = ftable[out->op];
+        out->multipurpose_val.seq_succ_PC = current_PC + 4;
         imem_err = false;
     } else {
         imem(current_PC, &(out->insnbits), &imem_err);
@@ -201,19 +192,17 @@ comb_logic_t fetch_instr(f_instr_impl_t *in, d_instr_impl_t *out) {
                 out->format = ftable[out->op];
                 predict_PC(current_PC, out->insnbits, out->op, &F_PC , &(out->multipurpose_val.seq_succ_PC));
             } else {
-                // bad opcode skip
+              
                 F_PC = current_PC + 4;
+                out->multipurpose_val.seq_succ_PC = current_PC + 4;
             }
         } else {
-            // imem failure: mark this fetched instruction as invalid now.
+            
             F_PC = current_PC + 4;
+            out->multipurpose_val.seq_succ_PC = current_PC + 4;
             out->op = OP_ERROR;
             out->print_op = OP_ERROR;
             out->format = FORMAT_ERROR;
-            in->status = STAT_INS;
-            F_in->status = STAT_INS;
-            out->status = STAT_INS;
-            return;
         }
     }
 

@@ -255,9 +255,12 @@ comb_logic_t copy_w_ctl_sigs(w_ctl_sigs_t *dest, w_ctl_sigs_t *src) {
  * Update fix_regs to determine whether 31 represents SP or XZR.
  */
 comb_logic_t fix_regs(opcode_t op, uint8_t *src1, uint8_t *src2, uint8_t *dst) {
-    bool sp_opcode = (op == OP_LDUR || op == OP_STUR ||
-                      op == OP_ADD_RI || op == OP_SUB_RI);
-    if (!sp_opcode) {
+    
+    if (op == OP_LDUR || op == OP_STUR) {
+        if (*src2 == 31) *src2 = XZR_NUM;
+        if (*dst  == 31) *dst  = XZR_NUM;
+    } else if (op == OP_ADD_RI || op == OP_SUB_RI) {
+    } else {
         if (*src1 == 31) *src1 = XZR_NUM;
         if (*src2 == 31) *src2 = XZR_NUM;
         if (*dst  == 31) *dst  = XZR_NUM;

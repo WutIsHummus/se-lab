@@ -32,7 +32,7 @@ comb_logic_t memory_instr(m_instr_impl_t *in, w_instr_impl_t *out) {
     out->val_ex = in->val_ex;
     out->print_op = in->print_op;
     out->dst = in->dst;
-    out->op = in->op;   
+    out->op = in->op;
     copy_w_ctl_sigs(&out->W_sigs, &in->W_sigs);
     if (m_err) {
         out->status = STAT_ADR;
@@ -40,5 +40,7 @@ comb_logic_t memory_instr(m_instr_impl_t *in, w_instr_impl_t *out) {
     else {
         out->status = in->status;
     }
+
+    M_PC = in->multipurpose_val.seq_succ_PC - 4;
     return;
 }
