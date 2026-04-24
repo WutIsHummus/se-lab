@@ -28,12 +28,13 @@ typedef struct cache_line {
     bool valid;   // true if this line actually contains data, false if empty
     uword_t tag;  // identifier to differentiate between lines in the set
     bool dirty;   // true if this line has been written too
-    uword_t lru;  // indicates the last time this line was accessed
     byte_t *data; // the pointer to the buffer containing the data
 } cache_line_t;
 
 typedef struct cache_set {
     cache_line_t *lines;
+    uword_t lru_matrix; // Matrix-based LRU state (supports A in [1,8]).
+    uword_t next_lru;   // Cached next replacement way derived from matrix.
 } cache_set_t;
 
 typedef struct cache {
