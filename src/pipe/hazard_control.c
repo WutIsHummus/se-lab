@@ -70,15 +70,14 @@ bool check_ret_hazard(opcode_t D_opcode) {
 bool check_br_hazard(opcode_t D_opcode) {
     return D_opcode == OP_BR || D_opcode == OP_BLR;
 }
-
-bool check_cb_hazard(opcode_t D_opcode, uint64_t D_val_a) {
-    if (D_opcode == OP_CBZ) return D_val_a == 0;
-    if (D_opcode == OP_CBNZ) return D_val_a != 0;
-    return false;
-}
 #endif
 
 bool check_mispred_branch_hazard(opcode_t X_opcode, bool X_condval) {
+#ifdef EC
+    if ((X_opcode == OP_CBZ || X_opcode == OP_CBNZ) && !X_condval) {
+        return true;
+    }
+#endif
     return X_opcode == OP_B_COND && !X_condval;
 }
 
@@ -97,6 +96,8 @@ comb_logic_t handle_hazards(opcode_t D_opcode, uint8_t D_src1, uint8_t D_src2,
                             uint64_t D_val_a, opcode_t X_opcode, uint8_t X_dst,
                             bool X_condval) {
 #ifdef PIPE
+    (void) D_val_a;
+
     bool d_bad = error(D_out->status);
     bool x_bad = error(X_out->status);
     bool m_bad = error(M_out->status) || error(W_in->status);
@@ -109,6 +110,17 @@ comb_logic_t handle_hazards(opcode_t D_opcode, uint8_t D_src1, uint8_t D_src2,
     bool x_b = false, x_s = false;
     bool m_b = false, m_s = false;
     bool w_b = false, w_s = false;
+
+    if (dmem_status == IN_FLIGHT) {
+        f_s = d_s = x_s = m_s = true;
+        w_b = true;
+        pipe_control_stage(S_FETCH, f_b, f_s);
+        pipe_control_stage(S_DECODE, d_b, d_s);
+        pipe_control_stage(S_EXECUTE, x_b, x_s);
+        pipe_control_stage(S_MEMORY, m_b, m_s);
+        pipe_control_stage(S_WBACK, w_b, w_s);
+        return;
+    }
 
     if (w_bad) {
         f_s = d_s = x_s = m_s = w_s = true;
@@ -125,7 +137,6 @@ comb_logic_t handle_hazards(opcode_t D_opcode, uint8_t D_src1, uint8_t D_src2,
         bool ret_haz = check_ret_hazard(D_opcode);
 
 #ifdef EC
-        bool cb_haz = check_cb_hazard(X_opcode, D_val_a);
         bool br_haz = check_br_hazard(D_opcode);
 #endif
 
@@ -144,10 +155,6 @@ comb_logic_t handle_hazards(opcode_t D_opcode, uint8_t D_src1, uint8_t D_src2,
 #ifdef EC
             if (br_haz) {
                 d_b = true;
-            }
-            if (cb_haz) {
-                d_b = true;
-                x_b = true;
             }
 #endif
         }

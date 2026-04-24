@@ -39,12 +39,35 @@ int clean_eviction_count = 0;
 
 /* STUDENT TO-DO: add more globals, structs, macros if necessary */
 
+static uword_t lru_counter = 0;
+
 static size_t _log(size_t x) {
     size_t result = 0;
     while (x >>= 1) {
         result++;
     }
     return result;
+}
+
+static inline unsigned int cache_S(cache_t *cache) {
+    return cache->C / (cache->A * cache->B);
+}
+
+static inline uword_t cache_tag(cache_t *cache, uword_t addr) {
+    unsigned int s = _log(cache_S(cache));
+    unsigned int b = _log(cache->B);
+    return addr >> (s + b);
+}
+
+static inline unsigned int cache_set_index(cache_t *cache, uword_t addr) {
+    unsigned int s = _log(cache_S(cache));
+    unsigned int b = _log(cache->B);
+    if (s == 0) return 0;
+    return (unsigned int) ((addr >> b) & ((1ULL << s) - 1));
+}
+
+static inline unsigned int cache_block_offset(cache_t *cache, uword_t addr) {
+    return (unsigned int) (addr & (cache->B - 1));
 }
 
 /*
@@ -136,7 +159,14 @@ void free_cache(cache_t *cache) {
  * On miss, returns NULL
  */
 cache_line_t *get_line(cache_t *cache, uword_t addr) {
-    /* your implementation */
+    unsigned int set_idx = cache_set_index(cache, addr);
+    uword_t tag = cache_tag(cache, addr);
+    cache_set_t *set = &cache->sets[set_idx];
+    for (unsigned int i = 0; i < cache->A; i++) {
+        if (set->lines[i].valid && set->lines[i].tag == tag) {
+            return &set->lines[i];
+        }
+    }
     return NULL;
 }
 
@@ -145,8 +175,20 @@ cache_line_t *get_line(cache_t *cache, uword_t addr) {
  * Return the cache line selected to filled in by addr
  */
 cache_line_t *select_line(cache_t *cache, uword_t addr) {
-    /* your implementation */
-    return NULL;
+    unsigned int set_idx = cache_set_index(cache, addr);
+    cache_set_t *set = &cache->sets[set_idx];
+    for (unsigned int i = 0; i < cache->A; i++) {
+        if (!set->lines[i].valid) {
+            return &set->lines[i];
+        }
+    }
+    cache_line_t *lru_line = &set->lines[0];
+    for (unsigned int i = 1; i < cache->A; i++) {
+        if (set->lines[i].lru < lru_line->lru) {
+            lru_line = &set->lines[i];
+        }
+    }
+    return lru_line;
 }
 
 /*  STUDENT TO-DO:
@@ -154,7 +196,17 @@ cache_line_t *select_line(cache_t *cache, uword_t addr) {
  *  Return true if pos hits in the cache.
  */
 bool check_hit(cache_t *cache, uword_t addr, operation_t operation) {
-    return false;
+    cache_line_t *line = get_line(cache, addr);
+    if (line == NULL) {
+        miss_count++;
+        return false;
+    }
+    hit_count++;
+    line->lru = ++lru_counter;
+    if (operation == WRITE) {
+        line->dirty = true;
+    }
+    return true;
 }
 
 /*  STUDENT TO-DO:
@@ -165,9 +217,35 @@ evicted_line_t *handle_miss(cache_t *cache, uword_t addr, operation_t operation,
                             byte_t *incoming_data) {
     evicted_line_t *evicted_line = malloc(sizeof(evicted_line_t));
     evicted_line->data = (byte_t *) calloc(cache->B, sizeof(byte_t));
-    /* your implementation */
 
-    return NULL;
+    unsigned int s = _log(cache_S(cache));
+    unsigned int b = _log(cache->B);
+    uword_t tag = cache_tag(cache, addr);
+    cache_line_t *line = select_line(cache, addr);
+
+    evicted_line->valid = line->valid;
+    evicted_line->dirty = line->dirty;
+    evicted_line->block_addr = ((line->tag << s) | cache_set_index(cache, addr)) << b;
+    if (line->valid) {
+        memcpy(evicted_line->data, line->data, cache->B);
+        if (line->dirty) {
+            dirty_eviction_count++;
+        } else {
+            clean_eviction_count++;
+        }
+    }
+
+    line->valid = true;
+    line->tag = tag;
+    line->dirty = (operation == WRITE);
+    line->lru = ++lru_counter;
+    if (incoming_data != NULL) {
+        memcpy(line->data, incoming_data, cache->B);
+    } else {
+        memset(line->data, 0, cache->B);
+    }
+
+    return evicted_line;
 }
 
 /* STUDENT TO-DO:
@@ -175,8 +253,9 @@ evicted_line_t *handle_miss(cache_t *cache, uword_t addr, operation_t operation,
  * Preconditon: addr is contained within the cache.
  */
 void get_word_cache(cache_t *cache, uword_t addr, word_t *dest) {
-    /* your implementation */
-
+    cache_line_t *line = get_line(cache, addr);
+    unsigned int offset = cache_block_offset(cache, addr);
+    memcpy(dest, line->data + offset, sizeof(word_t));
 }
 
 /* STUDENT TO-DO:
@@ -184,7 +263,10 @@ void get_word_cache(cache_t *cache, uword_t addr, word_t *dest) {
  * Preconditon: addr is contained within the cache.
  */
 void set_word_cache(cache_t *cache, uword_t addr, word_t val) {
-    /* your implementation */
+    cache_line_t *line = get_line(cache, addr);
+    unsigned int offset = cache_block_offset(cache, addr);
+    memcpy(line->data + offset, &val, sizeof(word_t));
+    line->dirty = true;
 }
 
 /*

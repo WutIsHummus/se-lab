@@ -32,13 +32,17 @@ select_PC(uint64_t pred_PC,                  // The predicted PC
     if (M_opcode == OP_B_COND && !M_cond_val){
         *current_PC = seq_succ;
     }
+#ifdef EC
+    else if ((M_opcode == OP_CBZ || M_opcode == OP_CBNZ) && !M_cond_val){
+        *current_PC = seq_succ;
+    }
+#endif
     else if (D_opcode == OP_RET){
         *current_PC = val_a;
     }
     #ifdef EC
-    else if ((D_opcode == OP_CBNZ && val_a == 0) || (D_opcode == OP_CBZ && !(val_a == 0))){
-        // check if branch condition was fine, if not then use correction
-        *current_PC = D_seq_succ;
+    else if (D_opcode == OP_BR || D_opcode == OP_BLR){
+        *current_PC = val_a;
     }
     #endif
     else {
@@ -132,6 +136,16 @@ static void fix_instr_aliases(uint32_t insnbits, opcode_t *op) {
             }
             break;
         }
+#ifdef EC
+        case OP_CSEL:{
+            if ((insnbits >> 10) & 0x1) *op = OP_CSINC;
+            break;
+        }
+        case OP_CSNEG:{
+            if (!((insnbits >> 10) & 0x1)) *op = OP_CSINV;
+            break;
+        }
+#endif
         default:
             return;
     }
@@ -160,7 +174,7 @@ comb_logic_t fetch_instr(f_instr_impl_t *in, d_instr_impl_t *out) {
 
     #ifdef EC
     if (X_out->op  == OP_CBZ || X_out->op  == OP_CBNZ){
-        val_a = X_in->val_a;
+        val_a = X_out->val_a;
     }
     #endif
 

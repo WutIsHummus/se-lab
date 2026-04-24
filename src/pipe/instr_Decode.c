@@ -109,6 +109,25 @@ static comb_logic_t generate_DXMW_control(opcode_t op, d_ctl_sigs_t *D_sigs,
             W_sigs->w_enable = 1;
             break;
 
+#ifdef EC
+        case OP_CSEL:
+        case OP_CSINV:
+        case OP_CSINC:
+        case OP_CSNEG:
+            X_sigs->valb_sel = 1;
+            W_sigs->w_enable = 1;
+            break;
+        case OP_CBZ:
+        case OP_CBNZ:
+        case OP_BR:
+            break;
+        case OP_BLR:
+            X_sigs->vala_sel = 1;
+            W_sigs->dst_sel  = 1;
+            W_sigs->w_enable = 1;
+            break;
+#endif
+
         case OP_NOP:
         case OP_HLT:
         default:
@@ -125,6 +144,7 @@ static comb_logic_t generate_DXMW_control(opcode_t op, d_ctl_sigs_t *D_sigs,
  */
 static comb_logic_t extract_immval(uint32_t insnbits, opcode_t op,
                                    int64_t *imm) {
+   *imm = 0;
    switch (op) {
         case OP_LDUR:
         case OP_STUR:
@@ -222,7 +242,29 @@ static comb_logic_t decide_alu_op(opcode_t op, alu_op_t *ALU_op) {
         case OP_ADRP:
             *ALU_op = PLUS_OP;  
             break;
-        // fuck the EC ig
+#ifdef EC
+        case OP_CSEL:
+            *ALU_op = CSEL_OP;
+            break;
+        case OP_CSINV:
+            *ALU_op = CSINV_OP;
+            break;
+        case OP_CSINC:
+            *ALU_op = CSINC_OP;
+            break;
+        case OP_CSNEG:
+            *ALU_op = CSNEG_OP;
+            break;
+        case OP_CBZ:
+            *ALU_op = CBZ_OP;
+            break;
+        case OP_CBNZ:
+            *ALU_op = CBNZ_OP;
+            break;
+        case OP_BLR:
+            *ALU_op = PLUS_OP;
+            break;
+#endif
         default:
             *ALU_op = PASS_A_OP;
             break;
@@ -374,7 +416,37 @@ comb_logic_t format_s(uint32_t insnbits, opcode_t op, uint8_t *src1,
  */
 comb_logic_t format_ec(uint32_t insnbits, opcode_t op, uint8_t *src1,
                        uint8_t *src2, uint8_t *dst) {
-    // Student TODO
+    switch (op) {
+        case OP_CSEL:
+        case OP_CSINV:
+        case OP_CSINC:
+        case OP_CSNEG:
+            *src1 = (insnbits >> 5) & 0x1F;
+            *src2 = (insnbits >> 16) & 0x1F;
+            *dst  = insnbits & 0x1F;
+            break;
+        case OP_CBZ:
+        case OP_CBNZ:
+            *src1 = insnbits & 0x1F;
+            *src2 = XZR_NUM;
+            *dst  = XZR_NUM;
+            break;
+        case OP_BR:
+            *src1 = (insnbits >> 5) & 0x1F;
+            *src2 = XZR_NUM;
+            *dst  = XZR_NUM;
+            break;
+        case OP_BLR:
+            *src1 = (insnbits >> 5) & 0x1F;
+            *src2 = XZR_NUM;
+            *dst  = 30;
+            break;
+        default:
+            *src1 = XZR_NUM;
+            *src2 = XZR_NUM;
+            *dst  = XZR_NUM;
+            break;
+    }
     return;
 }
 #endif
@@ -418,6 +490,12 @@ comb_logic_t decode_instr(d_instr_impl_t *in, x_instr_impl_t *out) {
     out->val_hw = ((in->insnbits >> 21) & 0x3) << 4;
 
     out->cond = in->insnbits & 0xF;
+#ifdef EC
+    if (in->op == OP_CSEL || in->op == OP_CSINV ||
+        in->op == OP_CSINC || in->op == OP_CSNEG) {
+        out->cond = (in->insnbits >> 12) & 0xF;
+    }
+#endif
 
     out->op       = in->op;
     out->print_op = in->print_op;
